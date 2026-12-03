@@ -65,7 +65,36 @@ class McpServerTest(McpHostHarness, unittest.TestCase):
         response, = self.responses([self.modern(1)], mode="tavily-boot")
         names = [tool["name"] for tool in response["result"]["tools"]]
         self.assertIn("self.tavily.web_search", names)
+        self.assertNotIn("self.firecrawl.web_search", names)
         self.assertNotIn("self.web_search", names)
+
+    def test_firecrawl_registration_tracks_key(self):
+        name = "self.firecrawl.web_search"
+
+        def search(request_id):
+            return self.call(request_id, name, {"query": "sample"})
+
+        responses = self.responses([
+            self.modern(1), search(2), ":set-firecrawl-key", self.modern(3),
+            search(4), ":clear-firecrawl-key", self.modern(5), search(6),
+        ], mode="firecrawl", expected_count=6)
+        by_id = {reply["id"]: reply for reply in responses}
+        self.assertNotIn(name, [tool["name"] for tool in by_id[1]["result"]["tools"]])
+        self.assert_error(by_id[2], 2, -32602, "Unknown tool: " + name)
+        names = [tool["name"] for tool in by_id[3]["result"]["tools"]]
+        self.assertIn(name, names)
+        self.assertNotIn("self.tavily.web_search", names)
+        self.assertNotIn("fc-host-test", json.dumps(by_id[3]))
+        self.assertEqual(by_id[4]["result"]["content"][0]["text"],
+                         "1. Host Firecrawl result\n   URL: https://example.com/\n   host snippet\n")
+        self.assertNotIn(name, [tool["name"] for tool in by_id[5]["result"]["tools"]])
+        self.assert_error(by_id[6], 6, -32602, "Unknown tool: " + name)
+
+    def test_firecrawl_is_registered_at_boot_with_a_saved_key(self):
+        response, = self.responses([self.modern(1)], mode="firecrawl-boot")
+        names = [tool["name"] for tool in response["result"]["tools"]]
+        self.assertIn("self.firecrawl.web_search", names)
+        self.assertNotIn("self.tavily.web_search", names)
 
     def test_discovery_before_conversation_hello(self):
         request = self.modern(10000, "server/discover")
