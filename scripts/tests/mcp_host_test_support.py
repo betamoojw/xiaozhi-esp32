@@ -264,6 +264,13 @@ class McpHostHarness:
                         [](const PropertyList& args) -> ToolResult {
                             return args["value"].value<int>();
                         });
+                    server.AddTool("test.number", "Return number",
+                        PropertyList({Property("value", kPropertyTypeNumber, 0.5, -1.0, 1.0)}),
+                        [](const PropertyList& args) -> ToolResult {
+                            char text[32];
+                            snprintf(text, sizeof(text), "%g", args["value"].value<double>());
+                            return std::string(text);
+                        });
                     server.AddTool("test.image", "Return image", PropertyList(),
                         [](const PropertyList&) -> ToolResult {
                             return new ImageContent("image/jpeg", "abc");
@@ -294,6 +301,30 @@ class McpHostHarness:
                         server.AddTool("page." + std::to_string(i), std::string(700, 'x'), PropertyList(),
                             [](const PropertyList&) -> ToolResult { return true; });
                     }
+                }
+                if (mode == "numbers") {
+                    server.AddTool("test.sum_bounds", "Number bounded below by 0.1 + 0.2",
+                        PropertyList({Property("value", kPropertyTypeNumber, 0.1 + 0.2, 1.0)}),
+                        [](const PropertyList&) -> ToolResult { return true; });
+                    // Mixed integer and floating-point literals.
+                    server.AddTool("test.mixed", "Mixed literals",
+                        PropertyList({Property("gain", kPropertyTypeNumber, 0.5, 0, 1),
+                                      Property("lower", kPropertyTypeNumber, 0, 0.5)}),
+                        [](const PropertyList&) -> ToolResult { return true; });
+                }
+                if (mode == "property-api") {
+                    Property gain("gain", kPropertyTypeNumber, 0.0, 1.0);
+                    if (!gain.has_range() || gain.number_min_value() != 0.0 ||
+                        gain.number_max_value() != 1.0) return 1;
+                    Property half("half", kPropertyTypeNumber, 0, 0.5);
+                    if (!half.has_range() || half.number_max_value() != 0.5) return 2;
+                    if (!gain.set_value(1) || gain.value<double>() != 1.0) return 3;
+                    if (gain.set_value(2) || gain.value<double>() != 1.0) return 4;
+                    if (!gain.set_value(0.25) || gain.value<double>() != 0.25) return 5;
+                    Property integer("count", kPropertyTypeInteger, 0, 10);
+                    if (!integer.has_range() || integer.max_value() != 10) return 6;
+                    std::cout << "custom\t{\"property_api\":\"ok\"}\n";
+                    return 0;
                 }
                 if (mode == "oversize") {
                     server.AddTool("oversize", std::string(9000, 'x'), PropertyList(),

@@ -1218,6 +1218,13 @@ endif()
 if(CONFIG_XIAOZHI_KNX_IP)
     list(APPEND MAIN_PRIV_REQUIRES_EXTRA esp_knx_ip)
 endif()
+# 九川 ESP32-S3 板载 TF 卡走 SDMMC 1-bit 模式
+if(CONFIG_BOARD_TYPE_JIUCHUAN)
+    list(APPEND MAIN_PRIV_REQUIRES_EXTRA
+        esp_driver_sdmmc
+        sdmmc
+    )
+endif()
 # The Otto camera board uses the USB Serial/JTAG host connection to detect
 # charging from a USB port. The board is ESP32-S3 only, so require the driver
 # on that target and keep other target builds unchanged.

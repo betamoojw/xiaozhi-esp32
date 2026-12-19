@@ -252,6 +252,53 @@ class McpServerTest(McpHostHarness, unittest.TestCase):
         self.assertEqual(bad["error"]["code"], -32602)
         self.assertEqual(good["result"]["content"][0]["text"], "4")
 
+    def test_number_accepts_fractions_within_range(self):
+        legacy, integer, default, modern = self.responses([
+            self.call(1, "test.number", {"value": 0.295}),
+            self.call(2, "test.number", {"value": -1}),
+            self.call(3, "test.number", {}),
+            self.modern(4, "tools/call", {"name": "test.number", "arguments": {"value": 0.25}})])
+        self.assertEqual(legacy["result"]["content"][0]["text"], "0.295")
+        self.assertEqual(integer["result"]["content"][0]["text"], "-1")
+        self.assertEqual(default["result"]["content"][0]["text"], "0.5")
+        self.assertEqual(modern["result"]["content"][0]["text"], "0.25")
+
+    def test_number_rejects_out_of_range_non_finite_and_strings(self):
+        above, below, infinite, text = self.responses([
+            self.call(1, "test.number", {"value": 1.5}),
+            self.call(2, "test.number", {"value": -1.25}),
+            # cJSON reads 1e999 as infinity.
+            '{"jsonrpc":"2.0","id":3,"method":"tools/call",'
+            '"params":{"name":"test.number","arguments":{"value":1e999}}}',
+            self.call(4, "test.number", {"value": "0.5"})])
+        self.assert_error(above, 1, -32602, "Property 'value': value 1.5 exceeds maximum 1")
+        self.assert_error(below, 2, -32602, "Property 'value': value -1.25 is below minimum -1")
+        self.assert_error(infinite, 3, -32602, "Property 'value': value must be a finite number")
+        self.assert_error(text, 4, -32602, "Invalid type for argument: value")
+
+    def test_number_schema(self):
+        listing, = self.responses([self.modern(1)])
+        tool, = [t for t in listing["result"]["tools"] if t["name"] == "test.number"]
+        self.assertEqual(tool["inputSchema"]["properties"]["value"],
+                         {"type": "number", "default": 0.5, "minimum": -1, "maximum": 1})
+        self.assertNotIn("value", tool["inputSchema"].get("required", []))
+
+    def test_number_advertised_bounds_are_accepted(self):
+        listing, = self.responses([self.modern(1)], mode="numbers")
+        tools = {t["name"]: t for t in listing["result"]["tools"]}
+        minimum = tools["test.sum_bounds"]["inputSchema"]["properties"]["value"]["minimum"]
+        self.assertEqual(minimum, 0.1 + 0.2)
+        call, = self.responses([self.call(2, "test.sum_bounds", {"value": minimum})],
+                               mode="numbers")
+        self.assertNotIn("error", call)
+        self.assertEqual(tools["test.mixed"]["inputSchema"]["properties"],
+                         {"gain": {"type": "number", "default": 0.5, "minimum": 0, "maximum": 1},
+                          "lower": {"type": "number", "minimum": 0, "maximum": 0.5}})
+
+    def test_number_property_api(self):
+        result, = self.responses([], mode="property-api", expected_count=1)
+        self.assertEqual(result, {"property_api": "ok"})
+
     def test_modern_image_uses_standard_content_shape(self):
         legacy, modern = self.responses([self.call(1, "test.image", {}),
                                          self.modern(2, "tools/call",
