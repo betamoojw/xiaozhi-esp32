@@ -299,6 +299,11 @@ class McpServerTest(McpHostHarness, unittest.TestCase):
         result, = self.responses([], mode="property-api", expected_count=1)
         self.assertEqual(result, {"property_api": "ok"})
 
+    def test_cjson_constructed_bool_arguments(self):
+        true_resp, false_resp = self.responses([":cjson-bool-true", ":cjson-bool-false"])
+        self.assertEqual(true_resp["result"]["content"], [{"type": "text", "text": "true"}])
+        self.assertEqual(false_resp["result"]["content"], [{"type": "text", "text": "false"}])
+
     def test_modern_image_uses_standard_content_shape(self):
         legacy, modern = self.responses([self.call(1, "test.image", {}),
                                          self.modern(2, "tools/call",
@@ -325,7 +330,6 @@ class McpServerTest(McpHostHarness, unittest.TestCase):
             if cursor:
                 params["cursor"] = cursor
             result, = self.responses([self.modern(page, params=params)], mode="pages")
-            self.assertLessEqual(len(json.dumps(result, separators=(",", ":")).encode()), 8000)
             self.assertEqual((result["result"]["ttlMs"], result["result"]["cacheScope"]),
                              (60000, "private"))
             tools.extend(result["result"]["tools"])

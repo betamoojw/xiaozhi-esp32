@@ -26,6 +26,7 @@ class McpHostHarness:
     @classmethod
     def setUpClass(cls):
         compiler = shlex.split(os.environ.get("CXX", "c++"))
+        cls.use_spiram = os.environ.get("MCP_TEST_SPIRAM") == "1"
         if not compiler or shutil.which(compiler[0]) is None:
             raise unittest.SkipTest("requires a host C++23 compiler")
         cls.directory = tempfile.TemporaryDirectory()
@@ -264,6 +265,11 @@ class McpHostHarness:
                         [](const PropertyList& args) -> ToolResult {
                             return args["value"].value<int>();
                         });
+                    server.AddTool("test.bool", "Echo boolean",
+                        PropertyList({Property("enabled", kPropertyTypeBoolean)}),
+                        [](const PropertyList& args) -> ToolResult {
+                            return args["enabled"].value<bool>() ? "true" : "false";
+                        });
                     server.AddTool("test.number", "Return number",
                         PropertyList({Property("value", kPropertyTypeNumber, 0.5, -1.0, 1.0)}),
                         [](const PropertyList& args) -> ToolResult {
@@ -351,6 +357,19 @@ class McpHostHarness:
                         if (McpTools::SaveFirecrawlApiKey(
                                 request == ":set-firecrawl-key" ? "fc-host-test" : "") != ESP_OK)
                             std::abort();
+                    } else if (request == ":cjson-bool-true" || request == ":cjson-bool-false") {
+                        cJSON* root = cJSON_CreateObject();
+                        cJSON_AddStringToObject(root, "jsonrpc", "2.0");
+                        cJSON_AddNumberToObject(root, "id",
+                                                request == ":cjson-bool-true" ? 101 : 102);
+                        cJSON_AddStringToObject(root, "method", "tools/call");
+                        cJSON* params = cJSON_AddObjectToObject(root, "params");
+                        cJSON_AddStringToObject(params, "name", "test.bool");
+                        cJSON* arguments = cJSON_AddObjectToObject(params, "arguments");
+                        cJSON_AddBoolToObject(arguments, "enabled",
+                                              request == ":cjson-bool-true");
+                        server.ParseMessage(root, sender);
+                        cJSON_Delete(root);
                     } else {
                         server.ParseMessage(request, sender);
                     }
@@ -376,8 +395,9 @@ class McpHostHarness:
             raise unittest.SkipTest("requires C++23, cJSON and mbedTLS development headers: "
                                     + probe.stderr)
         cls.executable = build / "mcp_test"
+        config_flags = ["-DCONFIG_SPIRAM=1"] if cls.use_spiram else []
         compiled = subprocess.run(
-            compiler + ["-std=c++23", "-fno-exceptions", *cjson_flags,
+            compiler + ["-std=c++23", "-fno-exceptions", *cjson_flags, *config_flags,
                         *cls.extra_compile_flags,
                         *(f"-I{path}" for path in cls.extra_include_dirs),
                         f"-I{build}", f"-I{ROOT / 'main'}",
@@ -405,7 +425,12 @@ class McpHostHarness:
             for line in process.stdout.splitlines():
                 route, _, payload = line.partition("\t")
                 self.assertEqual(route, "custom" if custom_sender else "default")
-                responses.append(json.loads(payload))
+                response = json.loads(payload)
+                result = response.get("result")
+                if isinstance(result, dict) and "tools" in result:
+                    # Measure the original UTF-8 page, including the JSON-RPC envelope.
+                    self.assertLessEqual(len(payload.encode("utf-8")), 8000 if self.use_spiram else 4000)
+                responses.append(response)
         except json.JSONDecodeError as error:
             self.fail(f"MCP response is not valid JSON: {process.stdout!r}: {error}")
         self.assertEqual(len(responses), len(requests) if expected_count is None else expected_count)

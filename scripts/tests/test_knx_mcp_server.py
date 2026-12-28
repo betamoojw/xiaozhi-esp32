@@ -87,6 +87,24 @@ class KnxMcpServerTest(McpHostHarness, unittest.TestCase):
                                      "transport_mode": "routing", "interface_identifier": "test",
                                      "nat": False}, "comObjects": []}
 
+    def catalog(self, modern, with_user=None, mode=""):
+        # On devices without PSRAM even the unpadded KNX catalog can span pages.
+        params = {} if with_user is None else {"withUserTools": with_user}
+        tools, cursors = {}, set()
+        for page in range(12):
+            reply, = self.responses([self.request(modern, page, params=params)], mode=mode)
+            result = self.result(reply, modern)
+            for tool in result["tools"]:
+                self.assertNotIn(tool["name"], tools)
+                tools[tool["name"]] = tool
+            cursor = result.get("nextCursor")
+            if not cursor:
+                return tools, cursors
+            self.assertNotIn(cursor, cursors)
+            cursors.add(cursor)
+            params["cursor"] = cursor
+        self.fail("KNX tool discovery did not finish")
+
     def test_real_registration_discovery_and_input_schemas(self):
         initialize, discover = self.responses([
             self.legacy_init(), self.modern("discover", "server/discover")])
@@ -95,11 +113,8 @@ class KnxMcpServerTest(McpHostHarness, unittest.TestCase):
         self.assertEqual(discover["result"]["capabilities"], {"tools": {}})
         for modern in (False, True):
             with self.subTest(modern=modern):
-                regular, owner = self.responses([
-                    self.request(modern, 1),
-                    self.request(modern, 2, params={"withUserTools": True})])
-                public = {t["name"]: t for t in self.result(regular, modern)["tools"]}
-                all_tools = {t["name"]: t for t in self.result(owner, modern)["tools"]}
+                public, _ = self.catalog(modern)
+                all_tools, _ = self.catalog(modern, with_user=True)
                 self.assertEqual({n for n in public if n.startswith("self.knx.")}, PUBLIC_TOOLS)
                 self.assertEqual({n for n in all_tools if n.startswith("self.knx.")},
                                  PUBLIC_TOOLS | IMPORT_TOOLS)
@@ -120,26 +135,11 @@ class KnxMcpServerTest(McpHostHarness, unittest.TestCase):
         for modern in (False, True):
             for with_user in (False, True):
                 with self.subTest(modern=modern, with_user=with_user):
-                    names, cursors = [], []
-                    params = {"withUserTools": with_user}
-                    for page in range(12):
-                        reply, = self.responses([self.request(modern, page, params=params)], mode="pages")
-                        self.assertLessEqual(len(json.dumps(reply, separators=(",", ":")).encode()), 8000)
-                        result = self.result(reply, modern)
-                        names.extend(t["name"] for t in result["tools"])
-                        cursor = result.get("nextCursor")
-                        if not cursor:
-                            break
-                        self.assertNotIn(cursor, cursors)
-                        cursors.append(cursor)
-                        params["cursor"] = cursor
-                    else:
-                        self.fail("KNX tool discovery did not finish")
+                    tools, cursors = self.catalog(modern, with_user, mode="pages")
                     self.assertGreater(len(cursors), 0)
-                    self.assertEqual(len(names), len(set(names)))
-                    self.assertEqual({n for n in names if n.startswith("self.knx.")},
+                    self.assertEqual({n for n in tools if n.startswith("self.knx.")},
                                      PUBLIC_TOOLS | (IMPORT_TOOLS if with_user else set()))
-                    self.assertEqual([n for n in names if n.startswith("page.")],
+                    self.assertEqual([n for n in tools if n.startswith("page.")],
                                      [f"page.{i}" for i in range(24)])
                     if not with_user:
                         self.assertFalse(IMPORT_TOOLS.intersection(cursors))

@@ -21,6 +21,8 @@ public:
     void EraseAll();
 
 private:
+    bool CheckWrite(esp_err_t err, const char* key);
+
     std::string ns_;
     nvs_handle_t nvs_handle_ = 0;
     esp_err_t open_error_ = ESP_OK;
