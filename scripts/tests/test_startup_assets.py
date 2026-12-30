@@ -52,8 +52,8 @@ class StartupAssetsTests(unittest.TestCase):
                 MAIN_EVENT_STATE_CHANGED, MAIN_EVENT_NETWORK_DISCONNECTED,
                 MAIN_EVENT_NETWORK_CONNECTED,
             };
-            enum DeviceState { kDeviceStateStarting, kDeviceStateUpgrading,
-                               kDeviceStateActivating };
+            enum DeviceState { kDeviceStateStarting, kDeviceStateIdle,
+                               kDeviceStateUpgrading, kDeviceStateActivating };
             enum class PowerSaveLevel { PERFORMANCE, LOW_POWER };
             enum class NetworkEvent {
                 Scanning, Connecting, Connected, Disconnected,
@@ -123,6 +123,7 @@ class StartupAssetsTests(unittest.TestCase):
             struct AudioServiceCallbacks {
                 std::function<void()> on_send_queue_available, on_playback_drained;
                 std::function<void(const std::string&)> on_wake_word_detected;
+                std::function<void(const std::string&)> on_voice_command_detected;
                 std::function<void(bool)> on_vad_change;
                 std::function<void(unsigned, unsigned)> on_playback_progress;
             };
@@ -131,6 +132,7 @@ class StartupAssetsTests(unittest.TestCase):
                 void Initialize(int) { audio_ready = true; }
                 void Start() {}
                 void SetCallbacks(const AudioServiceCallbacks&) {}
+                void SetLocalCommandsActive(bool) {}
             };
             struct NotifyPlayer { void OnPlaybackProgress(unsigned, unsigned) {} };
             struct StateMachine {
@@ -175,7 +177,10 @@ class StartupAssetsTests(unittest.TestCase):
                 bool assets_version_checked_ = false;
                 void Initialize();
                 void CheckAssetsVersion();
+                DeviceState GetDeviceState() const { return kDeviceStateStarting; }
                 void SetDeviceState(DeviceState) {}
+                void SyncVoiceCommands(bool = false) {}
+                void HandleVoiceCommand(const std::string&) {}
                 template <class... T> void Alert(T&&...) {}
                 template <class T> void Schedule(T callback) { callback(); }
             };
