@@ -52,8 +52,9 @@ class StartupAssetsTests(unittest.TestCase):
                 MAIN_EVENT_STATE_CHANGED, MAIN_EVENT_NETWORK_DISCONNECTED,
                 MAIN_EVENT_NETWORK_CONNECTED,
             };
-            enum DeviceState { kDeviceStateStarting, kDeviceStateIdle,
-                               kDeviceStateUpgrading, kDeviceStateActivating };
+            enum DeviceState { kDeviceStateStarting, kDeviceStateWifiConfiguring,
+                               kDeviceStateIdle, kDeviceStateUpgrading,
+                               kDeviceStateActivating };
             enum class PowerSaveLevel { PERFORMANCE, LOW_POWER };
             enum class NetworkEvent {
                 Scanning, Connecting, Connected, Disconnected,
@@ -133,6 +134,7 @@ class StartupAssetsTests(unittest.TestCase):
                 void Start() {}
                 void SetCallbacks(const AudioServiceCallbacks&) {}
                 void SetLocalCommandsActive(bool) {}
+                void EnableWakeWordDetection(bool) {}
             };
             struct NotifyPlayer { void OnPlaybackProgress(unsigned, unsigned) {} };
             struct StateMachine {
@@ -180,6 +182,11 @@ class StartupAssetsTests(unittest.TestCase):
                 DeviceState GetDeviceState() const { return kDeviceStateStarting; }
                 void SetDeviceState(DeviceState) {}
                 void SyncVoiceCommands(bool = false) {}
+                bool HasVoiceCommands() { return false; }
+                static bool IsLocalVoiceCommandState(DeviceState state) {
+                    return state == kDeviceStateIdle || state == kDeviceStateStarting ||
+                           state == kDeviceStateWifiConfiguring;
+                }
                 void HandleVoiceCommand(const std::string&) {}
                 template <class... T> void Alert(T&&...) {}
                 template <class T> void Schedule(T callback) { callback(); }
